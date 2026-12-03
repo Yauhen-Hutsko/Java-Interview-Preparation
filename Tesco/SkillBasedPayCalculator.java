@@ -4,9 +4,9 @@ import java.util.List;
 class SkillBasedPayCalculator {
     public static void main(String[] args) {
 
-        List<Shifts> shifts = List.of(new Shifts(1001, "Bakery", 8), new Shifts(1003, "Security", 4));
-        Employee e1 = new Employee(1001, shifts, "permanent");
-        Employee e2 = new Employee(007, shifts, "Permanent");
+        List<Shifts> shifts = List.of(new Shifts(1001, Skill.Bakery, 8), new Shifts(1003, Skill.Security, 4));
+        Employee e1 = new Employee(1001, shifts, ContractType.PERMANENT);
+        Employee e2 = new Employee(007, shifts, ContractType.PERMANENT);
 
         System.out.println(skillBasedPaymentCalculator(List.of(e1, e2)));
     }
@@ -17,13 +17,13 @@ class SkillBasedPayCalculator {
             long extraRewards = 0;  //store reward for every skill.
             List<Shifts> shifts = employee.getShifts();
             for (Shifts shift : shifts) {
-                String skill = shift.getSkill();
+                Skill skill = shift.getSkill();
                 switch (skill) {
-                    case "Bakery":
-                        extraRewards = +(long) 2 * shift.getDuration();
+                    case Skill.Bakery:
+                        extraRewards = (long) 2 * shift.getDuration();
                         break;
-                    case "Cleaning":
-                        extraRewards = +(long) 1 * shift.getDuration();
+                    case Skill.Cleaning:
+                        extraRewards = (long) 1 * shift.getDuration();
                         break;
                 }
             }
@@ -38,7 +38,7 @@ class SkillBasedPayCalculator {
         ContractType contractType;
         double baseSalary;
 
-        public Employee(int id, List<Shifts> shifts, String contractType) {
+        public Employee(int id, List<Shifts> shifts, ContractType contractType) {
             this.id = id;
             this.shifts = shifts;
             this.contractType = contractType;
@@ -53,7 +53,7 @@ class SkillBasedPayCalculator {
             return shifts;
         }
 
-        public String getContractType() {
+        public ContractType getContractType() {
             return contractType;
         }
 
@@ -61,16 +61,16 @@ class SkillBasedPayCalculator {
             return baseSalary;
         }
 
-        private double setBaseSalary(String contractType, List<Shifts> shifts) {
+        private double setBaseSalary(ContractType contractType, List<Shifts> shifts) {
             int totalHours = 0;
             double multiplicator = 0;
             for (Shifts shift : shifts) {
                 totalHours = +shift.getDuration();
                 switch (contractType) {
-                    case "Permanent":
+                    case ContractType.PERMANENT:
                         multiplicator = 12.5;
                         break;
-                    case "Agency", "Zero-hours":
+                    case ContractType.AGENCY, ContractType.ZERO_HOURS:
                         multiplicator = 13;
                         break;
                 }
@@ -86,7 +86,7 @@ class SkillBasedPayCalculator {
         Skill skill;
         int duration;
 
-        public Shifts(int id, String skill, int duration) {
+        public Shifts(int id, Skill skill, int duration) {
             this.id = id;
             this.skill = skill;
             this.duration = duration;
@@ -96,7 +96,7 @@ class SkillBasedPayCalculator {
             return id;
         }
 
-        public String getSkill() {
+        public Skill getSkill() {
             return skill;
         }
 
@@ -105,7 +105,9 @@ class SkillBasedPayCalculator {
         }
     }
     enum ContractType {
-        PERMANENT
+        PERMANENT,
+        AGENCY,
+        ZERO_HOURS
     }
     enum Skill {
         Bakery,

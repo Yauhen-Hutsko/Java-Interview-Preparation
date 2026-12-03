@@ -64,16 +64,16 @@ public class Warehouse {
             this.name = name;
             this.priceCents = priceCents;
         }
-        //fix for a bug - to override equals and hashcode
+        //fix for a bug - to override equals and hashcode.
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof Product product)) return false;
-            return priceCents == product.priceCents && Objects.equals(sku, product.sku) && Objects.equals(name, product.name);
+            return Objects.equals(sku, product.sku);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(sku, name, priceCents);
+            return Objects.hash(sku);
         }
     }
 }

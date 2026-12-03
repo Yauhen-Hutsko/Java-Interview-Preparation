@@ -135,4 +135,20 @@ class OrderTest {
         assertTrue(w.placeOrder("o-2", Map.of("KBD", 1)));
         assertEquals(2, w.getAvailable("KBD"));
     }
+
+    @Test
+    void cancelReturnsOnlyThisOrdersStock() {
+        assertTrue(w.placeOrder("o-1", Map.of("MOUSE", 4)));
+        assertTrue(w.placeOrder("o-2", Map.of("MOUSE", 3)));
+        assertTrue(w.cancelOrder("o-1"));
+        assertEquals(7, w.getAvailable("MOUSE"));
+    }
+
+    @Test
+    void invalidItemsThrowEvenIfOtherItemIsOk() {
+        Map<String, Integer> items = new java.util.LinkedHashMap<>();
+        items.put("KBD", 5);
+        items.put("MOUSE", -1);
+        assertThrows(IllegalArgumentException.class, () -> w.placeOrder("o-1", items));
+    }
 }
