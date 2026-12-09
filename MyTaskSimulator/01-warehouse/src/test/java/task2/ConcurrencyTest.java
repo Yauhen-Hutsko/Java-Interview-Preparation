@@ -119,4 +119,17 @@ class ConcurrencyTest {
         assertEquals(1_000, w.getAvailable("MOUSE"));
         assertEquals(1_000, w.getAvailable("KBD"));
     }
+
+    @RepeatedTest(10)
+    void concurrentRestockOfDifferentProductsKeepsCatalogIntact() throws Exception {
+        Warehouse w = new Warehouse();
+
+        runConcurrently(5_000, i -> {
+            w.addStock(new Product("SKU-" + i, "Item " + i, 100), 1);
+            return true;
+        });
+
+        assertEquals(5_000, w.getProductCount(), "каталог потерял товары при параллельных поставках");
+        assertEquals(5_000L * 100, w.getInventoryValueCents());
+    }
 }

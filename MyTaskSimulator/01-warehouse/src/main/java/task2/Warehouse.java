@@ -1,7 +1,8 @@
 package task2;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /*
  * ЗАДАЧА 1 — Склад интернет-магазина
@@ -31,50 +32,52 @@ import java.util.Map;
  *
  * Тесты: OrderTest. Пока считаем, что всё однопоточно, многопоточность будет дальше.
  * Можно добавлять свои поля и классы (например, Order). Тесты не меняй.
+ *
+ * Часть 3 — Сделай Warehouse потокобезопасным:
+ *
+ * 3-1) Условие: без synchronized на целых методах и без одного глобального лока. Не забудь про addStock, его тоже вызывают из разных потоков.
+ *      Тесты добавлены в ConcurrencyTest.java
  */
 
-class Product {
-    final String sku;
-    final String name;
-    final long priceCents;
-
-    Product(String sku, String name, long priceCents) {
-        this.sku = sku;
-        this.name = name;
-        this.priceCents = priceCents;
-    }
+record Product(String sku, String name, long priceCents) {
 }
 
 public class Warehouse {
-
+    private final Map<String, ReentrantLock> locksForSKUs = new ConcurrentHashMap<>();
     /**
      * Registered Orders: orderId -> sku, quantity
      */
-    private final Map<String, Map<String, Integer>> orders = new HashMap<>();
+    private final Map<String, Map<String, Integer>> orders = new ConcurrentHashMap<>();
     /**
      * Каталог: sku -> товар (последняя версия карточки товара).
      */
-    private final Map<String, Product> products = new HashMap<>();
+    private final Map<String, Product> products = new ConcurrentHashMap<>();
     /**
      * Остатки: sku -> количество на складе.
      */
-    private final Map<String, Integer> stock = new HashMap<>();
+    private final Map<String, Integer> stock = new ConcurrentHashMap<>();
 
     /**
      * Поставка: увеличивает остаток товара на qty.
      */
-    public void addStock(Product product, int qty) {
+    public void addStock(final Product product, final int qty) {
         if (qty <= 0) {
             throw new IllegalArgumentException("qty must be positive: " + qty);
         }
-        products.put(product.sku, product);
-        stock.merge(product.sku, qty, Integer::sum);
+        ReentrantLock lock = lockFor(product.sku());
+        lock.lock();
+        try {
+            products.put(product.sku(), product);
+            stock.merge(product.sku(), qty, Integer::sum);
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
      * Сколько единиц товара с этим sku сейчас на складе (0, если товара нет).
      */
-    public int getAvailable(String sku) {
+    public int getAvailable(final String sku) {
         return stock.getOrDefault(sku, 0);
     }
 
@@ -91,62 +94,95 @@ public class Warehouse {
     public long getInventoryValueCents() {
         long total = 0;
         for (Map.Entry<String, Integer> e : stock.entrySet()) {
-            total += products.get(e.getKey()).priceCents * e.getValue();
+            total += products.get(e.getKey()).priceCents() * e.getValue();
         }
         return total;
     }
 
     // ---------------- Часть 2 ----------------
-    public boolean placeOrder(String orderId, Map<String, Integer> items) {
+    public boolean placeOrder(final String orderId, final Map<String, Integer> items) {
         // my implementation below
+        Map<String, Integer> cachedStock = new HashMap<>();
+
         validateItems(items);
-        if (orders.containsKey(orderId)) {
+        if (orders.putIfAbsent(orderId, Map.copyOf(items)) != null) {
             return false;
         }
+        // map of Locks for every SKU from order
+        List<String> skus = new ArrayList<>(items.keySet());
+        Collections.sort(skus);
+        List<ReentrantLock> takenLocks = new ArrayList<>();
 
-        Map<String, Integer> orderedProducts = new HashMap<>();
-        Map<String, Integer> cachedStock = new HashMap<>();
-        for (Map.Entry<String, Integer> item : items.entrySet()) {
-            String sku = item.getKey();
-            int qty = item.getValue();
-            if (!products.containsKey(sku) || stock.get(sku) < qty) {
-                return false;
-            }
-            orderedProducts.put(sku, qty);
-            cachedStock.put(sku, stock.get(sku) - qty);
+        try {
+        for (String sku : skus) {
+            ReentrantLock lock = lockFor(sku);
+            lock.lock();
+            takenLocks.add(lock);
         }
-        orders.put(orderId, orderedProducts);
-        stock.putAll(cachedStock);
+            for (Map.Entry<String, Integer> item : orders.get(orderId).entrySet()) {
+                String sku = item.getKey();
+                int qty = item.getValue();
 
-        return true;
+                if (!products.containsKey(sku) || stock.get(sku) < qty) {
+                    orders.remove(orderId);
+                    return false;
+                }
+                cachedStock.put(sku, stock.get(sku) - qty);
+            }
+            stock.putAll(cachedStock);
+
+            return true;
+
+        } finally {
+            for (ReentrantLock lock : takenLocks) {
+                lock.unlock();
+            }
+        }
     }
 
     public boolean cancelOrder(String orderId) {
         // my implementation below
         //not optimal, iterates over the whole map. orders.remove() instantly returns deleted object. After that I can iterate just over that very order.
-            //        if (!orders.containsKey(orderId)) {
-            //            return false;
-            //        }
-            //        for (Map.Entry<String, Map<String, Integer>> orderItem : orders.entrySet()) {
-            //            if (orderItem.getKey().equals(orderId)) {
-            //                Collection<String> skus = orderItem.getValue().keySet();
-            //                for (String sku : skus) {
-            //                    stock.merge(sku, orderItem.getValue().get(sku), Integer::sum);
-            //                }
-            //            }
-            //        }
-            //        orders.remove(orderId);
+        //        if (!orders.containsKey(orderId)) {
+        //            return false;
+        //        }
+        //        for (Map.Entry<String, Map<String, Integer>> orderItem : orders.entrySet()) {
+        //            if (orderItem.getKey().equals(orderId)) {
+        //                Collection<String> skus = orderItem.getValue().keySet();
+        //                for (String sku : skus) {
+        //                    stock.merge(sku, orderItem.getValue().get(sku), Integer::sum);
+        //                }
+        //            }
+        //        }
+        //        orders.remove(orderId);
+        List<ReentrantLock> takenLocks = new ArrayList<>();
+        try {
         Map<String, Integer> items = orders.remove(orderId);
         if (items == null) return false;
-        for (String sku : items.keySet()) {
-            stock.merge(sku, items.get(sku), Integer::sum);
+        List<String> skuList = items.keySet().stream().sorted().toList();
+        for (String s : skuList) {
+            ReentrantLock lock = lockFor(s);
+            lock.lock();
+            takenLocks.add(lock);
         }
-        return true;
+            for (String sku : items.keySet()) {
+                stock.merge(sku, items.get(sku), Integer::sum);
+            }
+            return true;
+        } finally {
+            for (ReentrantLock lock : takenLocks) {
+                lock.unlock();
+            }
+        }
     }
 
     private void validateItems(Map<String, Integer> items) {
         if (items == null || items.isEmpty() || items.values().stream().anyMatch((i) -> i == null || i <= 0)) {
-            throw new IllegalArgumentException();
+            throw new IllegalArgumentException("List of ordered items didn't pass validation.");
         }
+    }
+
+    private ReentrantLock lockFor(String sku) {
+        return locksForSKUs.computeIfAbsent(sku, x -> new ReentrantLock());
     }
 }
